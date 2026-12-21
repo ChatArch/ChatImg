@@ -95,6 +95,7 @@ class OpenAICompatibleImageGenerator(ImageGenerator):
         size: str = "1024x1024",
         quality: Optional[str] = None,
         background: Optional[str] = None,
+        reference: bytes | None = None,
         **kwargs: Any,
     ) -> bytes:
         image_model, model_quality = _normalize_image_model(model or self.image_model, {})
@@ -107,6 +108,7 @@ class OpenAICompatibleImageGenerator(ImageGenerator):
                 resolved_quality,
                 background=background,
                 options=kwargs,
+                reference=reference,
             )
         payload = {
             "model": image_model,
@@ -119,12 +121,22 @@ class OpenAICompatibleImageGenerator(ImageGenerator):
         if background:
             payload["background"] = background
         headers = self._headers()
-        response = http.post(
-            f"{self.api_base}/images/generations",
-            json=payload,
-            headers=headers,
-            timeout=self.timeout_seconds,
-        )
+        if reference:
+            headers.pop("Content-Type")
+            response = http.post(
+                f"{self.api_base}/images/edits",
+                data=payload,
+                files={"image": ("reference.png", reference, "image/png")},
+                headers=headers,
+                timeout=self.timeout_seconds,
+            )
+        else:
+            response = http.post(
+                f"{self.api_base}/images/generations",
+                json=payload,
+                headers=headers,
+                timeout=self.timeout_seconds,
+            )
         if response.status_code != 200:
             raise RuntimeError(f"Images API error ({response.status_code})")
         data = response.json()
@@ -150,6 +162,7 @@ class OpenAICompatibleImageGenerator(ImageGenerator):
         *,
         background: str | None,
         options: dict[str, Any],
+        reference: bytes | None = None,
     ) -> bytes:
         if quality not in {"low", "medium"}:
             raise ValueError("Responses image quality must be 'low' or 'medium'")
@@ -160,7 +173,7 @@ class OpenAICompatibleImageGenerator(ImageGenerator):
         image_tool = {
             "type": "image_generation",
             "model": image_model,
-            "action": "generate",
+            "action": "edit" if reference else "generate",
             "quality": quality,
             "size": size,
             "partial_images": 1,
@@ -176,6 +189,10 @@ class OpenAICompatibleImageGenerator(ImageGenerator):
             "tools": [image_tool],
             "tool_choice": {"type": "image_generation"},
         }
+        if reference:
+            data = base64.b64encode(reference).decode("ascii")
+            payload["input"][0]["content"].append({"type": "input_image", "image_url": "data:image/png;base64," + data})
+            payload["instructions"] = "Use the image_generation tool to edit the provided image."
         response = http.post(
             f"{self.api_base}/responses",
             json=payload,

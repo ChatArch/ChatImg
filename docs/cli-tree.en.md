@@ -1,6 +1,6 @@
 # CLI Tree
 
-ChatImg `0.1.8` uses ChatStyle's shared Click tree runtime to render the real registered command surface. The module entry point and console script both use the public CLI name `chatimg` as the canonical root.
+ChatImg `0.1.11` uses ChatStyle's shared Click tree runtime to render the real registered command surface. The module entry point and console script both use the public CLI name `chatimg` as the canonical root.
 
 ## Default tree
 
@@ -12,6 +12,7 @@ chatimg
 ├── --version  # Show the version and exit.
 ├── --tree  # Print the registered CLI tree and exit.
 ├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── channels  # List studio models and supported sizes without contacting providers.
 ├── codex  # ChatGPT/Codex OAuth image tools.
 │   ├── auth-refresh [--profile PROFILE]  # Refresh OpenAI OAuth tokens and persist the runtime token store.
 │   ├── auth-status [--profile PROFILE]  # Show safe OpenAI OAuth profile status without token values.
@@ -19,6 +20,7 @@ chatimg
 │   └── list-models [--profile PROFILE]  # List built-in Codex image model presets.
 ├── collage  # Local image composition tools (no API calls).
 │   └── diamond <IMAGES> [--output OUTPUT] [--tile-height TILE-HEIGHT]  # Weave four square images into one offset diamond collage.
+├── gen [PROMPT] [--model MODEL] [--size SIZE] [--reference REFERENCE] [--profile PROFILE] [--output OUTPUT] [--interactive]  # Generate or edit a single PNG using a studio channel.
 ├── huggingface  # Hugging Face tools.
 │   └── generate [PROMPT] [--output OUTPUT] [--interactive]  # Generate an image using Hugging Face.
 ├── liblib  # LiblibAI tools.
@@ -29,6 +31,7 @@ chatimg
 ├── pollinations  # Pollinations.ai tools.
 │   ├── generate [PROMPT] [--model MODEL] [--width WIDTH] [--height HEIGHT] [--output OUTPUT] [--interactive]  # Generate an image using Pollinations.ai.
 │   └── list-models  # List available image models for Pollinations.ai.
+├── serve [--profile PROFILE] [--host HOST] [--port PORT]  # Start the ChatImg image workbench.
 ├── siliconflow  # SiliconFlow tools.
 │   ├── generate [PROMPT] [--model MODEL] [--size SIZE] [--output OUTPUT] [--interactive]  # Generate an image using SiliconFlow API.
 │   └── list-models  # List available image models for SiliconFlow.
@@ -46,6 +49,7 @@ chatimg
 ├── --version  # Show the version and exit.
 ├── --tree  # Print the registered CLI tree and exit.
 ├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── channels  # List studio models and supported sizes without contacting providers.
 ├── codex  # ChatGPT/Codex OAuth image tools.
 │   ├── auth-refresh  # Refresh OpenAI OAuth tokens and persist the runtime token store.
 │   ├── auth-status  # Show safe OpenAI OAuth profile status without token values.
@@ -53,6 +57,7 @@ chatimg
 │   └── list-models  # List built-in Codex image model presets.
 ├── collage  # Local image composition tools (no API calls).
 │   └── diamond  # Weave four square images into one offset diamond collage.
+├── gen  # Generate or edit a single PNG using a studio channel.
 ├── huggingface  # Hugging Face tools.
 │   └── generate  # Generate an image using Hugging Face.
 ├── liblib  # LiblibAI tools.
@@ -63,6 +68,7 @@ chatimg
 ├── pollinations  # Pollinations.ai tools.
 │   ├── generate  # Generate an image using Pollinations.ai.
 │   └── list-models  # List available image models for Pollinations.ai.
+├── serve  # Start the ChatImg image workbench.
 ├── siliconflow  # SiliconFlow tools.
 │   ├── generate  # Generate an image using SiliconFlow API.
 │   └── list-models  # List available image models for SiliconFlow.

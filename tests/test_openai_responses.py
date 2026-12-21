@@ -360,3 +360,39 @@ def test_openai_cli_forwards_responses_profile_and_host_model(monkeypatch, tmp_p
     assert result.exit_code == 0, result.output
     assert captured["factory"] == ("openai", {"api_base": None, "image_model": None, "timeout_seconds": None, "api_mode": "responses", "profile": "work", "host_model": "gpt-5.5"})
     assert output.read_bytes() == b"png"
+
+
+def test_responses_edit_reference(monkeypatch):
+    from chatimg.image.openai_compatible import OpenAICompatibleImageGenerator
+    captured = {}
+    raw = base64.b64encode(b"final").decode()
+    response = StreamResponse(_sse(
+        {"type": "response.output_item.done", "item": {"id": "img_1", "type": "image_generation_call",
+                                                      "status": "completed", "result": raw}},
+        {"type": "response.completed", "response": {"status": "completed", "output": []}},
+    ))
+    monkeypatch.setattr("chatimg.http.post", lambda url, **kwargs: captured.update(kwargs) or response)
+    generator = OpenAICompatibleImageGenerator(
+        api_key="fixture", api_base="https://example.test/v1", api_mode="responses",
+    )
+    assert generator.generate("edit", reference=b"image") == b"final"
+    assert captured["json"]["tools"][0]["action"] == "edit"
+    assert captured["json"]["input"][0]["content"][1] == {
+        "type": "input_image", "image_url": "data:image/png;base64,aW1hZ2U="
+    }
+
+
+def test_images_edit_uses_multipart(monkeypatch):
+    from unittest.mock import MagicMock
+    from chatimg.image.openai_compatible import OpenAICompatibleImageGenerator
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"data": [{"b64_json": "aW1hZ2U="}]}
+    post = MagicMock(return_value=response)
+    monkeypatch.setattr("chatimg.http.post", post)
+    generator = OpenAICompatibleImageGenerator(
+        api_key="fixture", api_base="https://example.test/v1", api_mode="images",
+    )
+    assert generator.generate("edit", reference=b"image") == b"image"
+    assert post.call_args.args[0].endswith("/images/edits")
+    assert post.call_args.kwargs["files"]["image"] == ("reference.png", b"image", "image/png")
+    assert "Content-Type" not in post.call_args.kwargs["headers"]

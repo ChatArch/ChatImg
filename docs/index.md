@@ -6,6 +6,37 @@
 
 ChatImg 是 ChatArch 的图片生成包，承接原 `chattool image` 中已经解耦的 provider 实现。
 
+## 图片工作台
+
+`chatimg channels` 只检查本地配置，列出模型 ID 和支持的尺寸。使用 `chatimg gen` 或点击工作台的生成按钮才会提交一张图片。远程通道可能扣费，发生超时请先核对账单。
+
+```bash
+python -m pip install 'ChatImg[web]'
+chatimg channels
+chatimg serve
+```
+
+启动前通过进程环境安全注入 `CHATIMG_WEB_EMAIL` 和 `CHATIMG_WEB_PASSWORD`，然后访问 `http://127.0.0.1:18096`。默认要求登录，历史与图片保存在 `$CHATARCH_HOME/chatimg/web`，默认根目录为 `~/.chatarch`。工作台支持切换模型与画幅、参考图编辑、历史作品复用、下载和手动分享。配置 ChatShare 后，确认分享会将图片公开给持有链接的人。反向代理请将 `CHATIMG_WEB_URL` 设为外部 HTTPS 入口。可通过 `CHATIMG_VIDEO_URL` 和 `CHATIMG_VOICE_URL` 在侧栏加入其他工作台的 HTTPS 链接。
+
+扩展通道从当前 ChatEnv `ChatImg` 配置加载，进程环境优先。修改后重新启动服务。只需配置所用通道。
+
+| 模型 | 配置 |
+| --- | --- |
+| `gpt-image-2-low` 等 | OpenAI 配置中的 `OPENAI_API_KEY` 和 `OPENAI_API_BASE`。可用 `CHATIMG_OPENAI_PROFILE` 指定 Web 的 OpenAI 配置，`CHATIMG_OPENAI_API_MODE=responses` 切换到 Responses |
+| `kling-image-4.0` | `CHATIMG_KLING_API_KEY`，使用[可灵国内开发者 API](https://klingai.com/document-api/api/image/4-0/image-generation)，单张 2K，需独立 API 权限和额度 |
+| `ark:doubao-seedream-5-0-260128` 等 | `CHATIMG_ARK_API_KEY` |
+| `dashscope:qwen-image-3.0`、`dashscope:wan2.7-image` 等 | `CHATIMG_DASHSCOPE_API_KEY` |
+| `local:qwen-image` | `CHATIMG_QWEN_DIR` 指向离线文生图权重，`CHATIMG_QWEN_EDIT_DIR` 指向离线编辑权重。两者使用含 `model_index.json` 的 Diffusers 绝对目录。仅配置编辑模型时必须提供参考图。需在 CUDA 主机预装 torch、diffusers、transformers 和 accelerate |
+
+```bash
+chatimg gen "清晨的雪山" --model kling-image-4.0 --size 16:9 -o mountain.png -I
+chatimg gen "将光线改成黄昏" --model gpt-image-2-medium --reference input.jpg -o dusk.png -I
+```
+
+`--reference` 接受单张静态 PNG、JPEG 或 WebP，最大 2 MiB、1000 万像素。Web 改图和扩展通道仅管理员可用，每人每天合计最多提交 12 次，按 UTC 计日。设置 `CHATIMG_STUDIO_LIMIT` 可调整，设为 0 停用。上游失败仍计入提交次数。此限制不适用于 CLI 和普通 GPT 文生图。
+
+从 ChatSite Image 迁移时使用 `chatimg serve --profile web` 读取已有名为 `web` 的 ChatSiteImage 配置，保留 ChatLogin 会话、历史、原图链接及访客 GPT 文生图权限。访客图片持链接可读，新登录作品须通过所属账号访问。独立部署无需安装 ChatSite。
+
 ## 支持的 provider
 
 - `openai` / `crs`
