@@ -98,6 +98,10 @@ class ImageAuth:
 
     def optional_write_owner(self, token: str | None, csrf: str | None) -> str | None:
         if token is None:
+            # Another tab may have signed out while this editor was open.
+            # Never silently make a private submission available by guest URL.
+            if csrf:
+                raise StateError("session_expired", "登录已失效，请重新登录或选择访客继续", 401)
             return None
         session = self._valid_session(token)
         if session is None:

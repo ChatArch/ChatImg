@@ -106,3 +106,15 @@ def test_standalone_without_openai_profile(settings, monkeypatch):
         assert not caps["allow_guest"]
         assert "gpt-image-2-low" not in caps["models"]
         assert "kling-image-4.0" in caps["models"]
+
+
+def test_logged_out_editor_does_not_publish_as_guest(settings):
+    fake = Generator()
+    app = create_app(replace(settings, allow_guest=True), generator_factory=lambda model: fake)
+    with TestClient(app) as client:
+        headers = authorize(client, settings)
+        assert client.post("/api/logout", headers=headers).status_code == 200
+        assert not client.cookies.get("chatimage_session")
+        stale = client.post("/api/generate", headers=headers, json={"prompt": "private"})
+        assert stale.status_code == 401
+        assert not fake.calls
