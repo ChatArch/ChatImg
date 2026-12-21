@@ -29,9 +29,13 @@ chatimg = "chatimg.cli:main"
 chatimg = "chatimg.config"
 
 [project.optional-dependencies]
+web = ["ChatLogin[web]>=0.1.3,<0.2", "ChatShare>=0.2.5,<0.3", "fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
 dev = ["build", "pytest", "twine"]
 images = ["dashscope>=1.0,<2.0"]
 docs = ["mkdocs>=1.6,<2.0", "mkdocs-material>=9.5,<10.0", "mkdocs-static-i18n>=1.2,<2.0", "mike>=2.0,<3.0"]
+
+[tool.setuptools.package-data]
+"chatimg.web" = ["static/*.html", "static/*.js", "static/*.css"]
 
 [tool.setuptools.dynamic]
 version = {attr = "chatimg.__version__"}

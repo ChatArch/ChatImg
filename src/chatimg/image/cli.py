@@ -38,6 +38,98 @@ def main() -> None:
     pass
 
 
+@main.command()
+@click.option("--profile", help="Reuse a named ChatSiteImage web profile.")
+@click.option("--host", help="Listen address. Standalone default 127.0.0.1.")
+@click.option("--port", type=click.IntRange(1, 65535), help="Listen port. Standalone default 18096.")
+def serve(profile, host, port):
+    """Start the ChatImg image workbench."""
+    from dataclasses import replace
+
+    try:
+        import uvicorn
+        from chatimg.web.settings import ImageSettings
+        from chatimg.web.server import create_app
+    except ImportError as exc:
+        raise click.ClickException("Install 'ChatImg[web]' to use serve.") from exc
+    try:
+        if profile:
+            settings = ImageSettings.from_profile(profile)
+            settings = replace(settings, host=host or settings.host, port=port or settings.port)
+        else:
+            settings = ImageSettings.standalone(host or "127.0.0.1", port or 18096)
+        app = create_app(settings)
+    except FileNotFoundError:
+        raise click.ClickException("未找到图片工作台配置。") from None
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from None
+    uvicorn.run(app, host=settings.host, port=settings.port, proxy_headers=True,
+                forwarded_allow_ips="127.0.0.1", access_log=False)
+
+
+@main.command()
+def channels():
+    """List studio models and supported sizes without contacting providers."""
+    from . import studio
+
+    studio.load_profile()
+    choices = studio.catalog(studio.openai_mode())
+    for item in choices:
+        available = item["configured"]
+        if item["id"].startswith(studio.OPENAI):
+            try:
+                create_generator("openai")
+            except (FileNotFoundError, ValueError):
+                available = False
+        state = "configured" if available else "unconfigured"
+        click.echo(f"{item['id']}  {state}  {', '.join(item['sizes'])}")
+
+
+@main.command("gen")
+@click.argument("prompt", required=False)
+@click.option("--model", default="gpt-image-2-low", show_default=True, help="Studio channel ID.")
+@click.option("--size", help="One supported size or aspect ratio. Defaults to the first.")
+@click.option("--reference", type=click.Path(exists=True, dir_okay=False), help="Edit a local reference image.")
+@click.option("--profile", help="Named OpenAI profile.")
+@click.option("--output", "-o", required=True, type=click.Path(dir_okay=False), help="New PNG file.")
+@add_interactive_option
+def gen(prompt, model, size, reference, profile, output, interactive):
+    """Generate or edit a single PNG using a studio channel."""
+    from pathlib import Path
+    from . import studio
+
+    inputs = resolve_command_inputs(schema=PROMPT_SCHEMA, provided={"prompt": prompt}, interactive=interactive,
+                                    usage="Usage: chatimg gen [PROMPT] -o OUTPUT [-i|-I]")
+    prompt = inputs["prompt"].strip()
+    path = Path(output)
+    if not prompt or path.suffix.lower() != ".png" or path.exists() or not path.parent.is_dir():
+        raise click.ClickException("Provide a prompt and a new PNG path in an existing directory.")
+    if profile and not model.startswith(studio.OPENAI):
+        raise click.ClickException("--profile applies only to OpenAI.")
+    studio.load_profile()
+    spec = next((s for s in studio.catalog(studio.openai_mode()) if s["id"] == model), None)
+    if not spec:
+        raise click.ClickException("Unknown model. Run chatimg channels.")
+    size = size or spec["sizes"][0]
+    try:
+        image = studio.read_reference(Path(reference)) if reference else None
+        studio.check(spec, size, image)
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from None
+    try:
+        if model.startswith(studio.OPENAI):
+            generator = create_generator("openai", profile=profile, image_model=model)
+            result = generator.generate(prompt, size=size, reference=image)
+        else:
+            result = studio.generate(model, prompt, size, image)
+        data = studio.png(result)
+    except Exception:
+        raise click.ClickException("Image request failed. Check configuration and billing before retrying.") from None
+    with path.open("xb") as stream:
+        stream.write(data)
+    click.echo(f"Image saved to {path}")
+
+
 @main.group()
 def collage():
     """Local image composition tools (no API calls)."""

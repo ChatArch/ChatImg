@@ -6,6 +6,37 @@
 
 ChatImg is the ChatArch image-generation package. It carries the provider implementations previously exposed by the decoupled `chattool image` surface.
 
+## Image workbench
+
+`chatimg channels` lists model IDs and supported sizes from local settings. Running `chatimg gen` or submitting the web form explicitly requests one image. Remote providers may charge for a request even after a timeout. Check billing before retrying.
+
+```bash
+python -m pip install 'ChatImg[web]'
+chatimg channels
+chatimg serve
+```
+
+Supply `CHATIMG_WEB_EMAIL` and `CHATIMG_WEB_PASSWORD` securely through the process environment before startup. Open `http://127.0.0.1:18096` and sign in. History and output files live under `$CHATARCH_HOME/chatimg/web`, with `~/.chatarch` as the default root. Choose a model and size, edit a reference, revisit saved work or download a PNG. With ChatShare configured, confirming Share makes the image public to anyone with the link. Set `CHATIMG_WEB_URL` to the external HTTPS origin behind a reverse proxy. Optional HTTPS links to other workbenches use `CHATIMG_VIDEO_URL` and `CHATIMG_VOICE_URL`.
+
+Configure only the channels you use. Extension keys come from the active ChatEnv `ChatImg` profile with process environment overrides. Restart the server after changes.
+
+| Model | Configuration |
+| --- | --- |
+| `gpt-image-2-low` and presets | `OPENAI_API_KEY` and `OPENAI_API_BASE` in the OpenAI profile. Set `CHATIMG_OPENAI_PROFILE` to select a web profile and `CHATIMG_OPENAI_API_MODE=responses` for Responses |
+| `kling-image-4.0` | `CHATIMG_KLING_API_KEY` for one 2K image through the [mainland Kling developer API](https://klingai.com/document-api/api/image/4-0/image-generation). Separate API access and quota required |
+| `ark:doubao-seedream-5-0-260128` and variants | `CHATIMG_ARK_API_KEY` |
+| `dashscope:qwen-image-3.0`, `dashscope:wan2.7-image` and variants | `CHATIMG_DASHSCOPE_API_KEY` |
+| `local:qwen-image` | Set `CHATIMG_QWEN_DIR` for generation and/or `CHATIMG_QWEN_EDIT_DIR` for editing to absolute paths of offline Diffusers directories containing `model_index.json`. An edit-only configuration requires a reference. Install torch, diffusers, transformers and accelerate on the CUDA host |
+
+```bash
+chatimg gen "A mountain at dawn" --model kling-image-4.0 --size 16:9 -o mountain.png -I
+chatimg gen "Switch the light to dusk" --model gpt-image-2-medium --reference input.jpg -o dusk.png -I
+```
+
+Supply one still PNG, JPEG or WebP with `--reference`, up to 2 MiB and 10 megapixels. Web edits and extension channels require an administrator. They share a default budget of 12 submissions per account per UTC day, including upstream failures. Change `CHATIMG_STUDIO_LIMIT` to adjust the limit or use 0 to disable these features. The limit excludes CLI calls and plain GPT text-to-image requests.
+
+To migrate from ChatSite Image, run `chatimg serve --profile web` with an existing ChatSiteImage profile named `web`. This keeps ChatLogin sessions, history, original image links and guest GPT text-to-image access. Guest images are accessible by link. New signed-in results require the owner's session. ChatSite installation is optional.
+
 ## Providers
 
 - `codex` / `openai-codex`

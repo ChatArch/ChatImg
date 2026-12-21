@@ -11,6 +11,11 @@ class ChatImgConfig(BaseEnvConfig):
     _aliases = ["chatimg", "image"]
     _storage_dir = "ChatImg"
 
+    CHATIMG_KLING_API_KEY = EnvField("CHATIMG_KLING_API_KEY", desc="Mainland Kling developer API key.", is_sensitive=True)
+    CHATIMG_ARK_API_KEY = EnvField("CHATIMG_ARK_API_KEY", desc="Seedream API key.", is_sensitive=True)
+    CHATIMG_DASHSCOPE_API_KEY = EnvField("CHATIMG_DASHSCOPE_API_KEY", desc="DashScope studio API key.", is_sensitive=True)
+    CHATIMG_QWEN_DIR = EnvField("CHATIMG_QWEN_DIR", desc="Local Qwen Image directory.")
+    CHATIMG_QWEN_EDIT_DIR = EnvField("CHATIMG_QWEN_EDIT_DIR", desc="Local Qwen Image Edit directory.")
     CHATIMG_OPENAI_API_MODE = EnvField(
         "CHATIMG_OPENAI_API_MODE",
         default="images",

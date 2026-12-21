@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.11 - 2026-12-21
+
+- Add the independent image workbench with `chatimg serve`, optional ChatSite Image session and history compatibility, a responsive canvas, reference editing, downloads and opt-in sharing.
+- Add `chatimg channels` and `chatimg gen` with OpenAI Images and Responses editing, mainland Kling Image 4.0, Seedream, DashScope Qwen and Wan, and offline CUDA Qwen Image.
+- Protect signed-in results by ownership and limit web edits and extension models to administrator submissions with a configurable daily allowance.
+
 ## 0.1.10 - 2026-11-11
 
 ### Added
