@@ -84,6 +84,7 @@ class ImageSettings:
     secure_cookie: bool
     legacy_generated_dir: Path | None = None
     allow_guest: bool = False
+    home_dir: Path | None = None
 
     @classmethod
     def from_values(cls, values: Mapping[str, object], *, home: str | Path | None = None) -> "ImageSettings":
@@ -138,6 +139,7 @@ class ImageSettings:
             session_ttl=integer("SESSION_TTL", 1209600, 300, 2592000),
             secure_cookie=secure in {"true", "1"} if secure else public_url.startswith("https://"),
             legacy_generated_dir=_path(legacy, home_dir) if legacy else None,
+            home_dir=home_dir,
         )
 
     @classmethod

@@ -13,6 +13,7 @@
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L7 21"/></symbol>
     <symbol id="i-library" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-channels" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
     <symbol id="i-toggle" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 15A9.5 9.5 0 0 1 9 3a9.5 9.5 0 1 0 12 12Z"/></symbol>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M5 19 19 5M8 5h11v11"/></symbol>
@@ -29,6 +30,7 @@
       <nav>
         <button id="studio" aria-current="page"><svg><use href="#i-image"/></svg>图片创作</button>
         <button id="library"><svg><use href="#i-library"/></svg>作品库<span id="count"></span></button>
+        <button id="channelsNav" hidden><svg><use href="#i-channels"/></svg>渠道管理<span id="channelCount"></span></button>
       </nav>
       <h2>最近生成</h2>
       <div id="recent"></div>
@@ -63,6 +65,13 @@
               </div>
               <div class="field"><label for="prompt">画面描述</label><small id="length">0 / 1800</small></div>
               <textarea id="prompt" maxlength="1800" placeholder="描述主体、场景、光线和画面风格…" aria-describedby="message"></textarea>
+              <div id="channelRow" hidden>
+                <div class="field">
+                  <label for="channel">GPT 上游渠道</label>
+                  <button type="button" id="manageChannelsLink" class="link-btn">管理渠道</button>
+                </div>
+                <select id="channel" aria-label="GPT 上游渠道"></select>
+              </div>
               <label for="model">生成模型</label>
               <select id="model" aria-label="生成模型"></select>
               <label for="size">画幅与尺寸</label>
@@ -101,10 +110,153 @@
             <div id="shared" hidden><input readonly aria-label="分享链接"><button id="copy">复制链接</button></div>
           </section>
         </div>
+
         <section id="archive" hidden>
           <div class="field"><h2>我的图片</h2><button id="refresh">刷新</button></div>
           <div id="grid"></div>
           <button id="more" hidden>加载更多</button>
+        </section>
+
+        <section id="channelsView" hidden>
+          <div class="ch-head">
+            <div>
+              <h2>渠道管理</h2>
+              <p class="ch-sub">统一管理 GPT Codex、官方 OpenAI API Key 与扩展生图通道。配置原子保存于服务端私有 0600 文件，修改即时生效，密钥不向浏览器回显。</p>
+            </div>
+            <div class="ch-head-actions">
+              <button type="button" id="refreshChannels" class="btn-outline">刷新</button>
+              <button type="button" id="addChannel" class="primary"><svg><use href="#i-add"/></svg>新增渠道</button>
+            </div>
+          </div>
+
+          <div id="chMsg" class="ch-msg" role="status"></div>
+
+          <div class="ch-summary" id="chSummary">
+            <div class="stat-card">
+              <small>管理员默认渠道</small>
+              <strong id="sumDefault">未设置</strong>
+            </div>
+            <div class="stat-card">
+              <small>访客默认文生图渠道</small>
+              <div class="stat-row">
+                <strong id="sumGuest">未启用</strong>
+                <button type="button" id="clearGuestBtn" class="mini-btn" hidden>关闭访客默认</button>
+              </div>
+            </div>
+            <div class="stat-card">
+              <small>GPT 上游渠道状态</small>
+              <strong id="sumCount">0 / 0</strong>
+            </div>
+          </div>
+
+          <div id="channelEditor" class="ch-editor" hidden>
+            <div class="field">
+              <h3 id="editorTitle">新增 GPT / OpenAI 渠道</h3>
+              <button type="button" id="cancelEditor" class="mini-btn">收起</button>
+            </div>
+            <div id="presetRow" class="preset-row">
+              <span class="preset-label">快速预设：</span>
+              <button type="button" class="mini-btn" data-preset="codex">GPT Codex（CRS · ChatEnv）</button>
+              <button type="button" class="mini-btn" data-preset="openai_api">官方 OpenAI API Key</button>
+              <button type="button" class="mini-btn" data-preset="custom">自定义兼容反代</button>
+            </div>
+            <form id="channelForm" class="ch-form">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="cfLabel">渠道名称</label>
+                  <input id="cfLabel" maxlength="80" placeholder="例如：Codex · 主力账号 / OpenAI Pro API" required>
+                </div>
+                <div class="form-field">
+                  <label for="cfId">渠道标识（可选）</label>
+                  <input id="cfId" maxlength="48" placeholder="留空自动生成，如 codex-work">
+                </div>
+                <div class="form-field">
+                  <label for="cfKind">渠道类型</label>
+                  <select id="cfKind">
+                    <option value="codex">GPT Codex（CRS / Responses）</option>
+                    <option value="openai_api">OpenAI API Key（官方 / Pro）</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="cfMode">接口协议</label>
+                  <select id="cfMode">
+                    <option value="responses">Responses API（快速 / 标准）</option>
+                    <option value="images">Images API（支持精细与竖版）</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="cfSource">凭据保存方式</label>
+                  <select id="cfSource">
+                    <option value="profile">引用本机 ChatEnv OpenAI Profile（推荐，密钥不复制）</option>
+                    <option value="inline">在此处保存内联 API Key（0600 私有存储）</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="cfHostModel">Responses 载体模型（可选）</label>
+                  <input id="cfHostModel" maxlength="100" placeholder="例如 gpt-5.5 或留空使用默认">
+                </div>
+              </div>
+
+              <div id="cfProfileBlock" class="form-grid">
+                <div class="form-field">
+                  <label for="cfProfileSelect">已发现的本机 OpenAI Profile</label>
+                  <select id="cfProfileSelect"></select>
+                </div>
+                <div class="form-field">
+                  <label for="cfProfile">Profile 名称</label>
+                  <input id="cfProfile" maxlength="64" placeholder="例如 work（对应 envs/OpenAI/work.env）">
+                </div>
+                <div class="form-field span-2">
+                  <label for="cfProfileBase">自定义 HTTPS 接口地址覆盖（可选）</label>
+                  <input id="cfProfileBase" type="url" placeholder="留空自动读取 Profile 中的 OPENAI_API_BASE">
+                </div>
+              </div>
+
+              <div id="cfInlineBlock" class="form-grid" hidden>
+                <div class="form-field">
+                  <label for="cfInlineBase">HTTPS 接口地址（API Base URL）</label>
+                  <input id="cfInlineBase" type="url" placeholder="https://api.openai.com/v1 或兼容反代 /v1">
+                </div>
+                <div class="form-field">
+                  <label for="cfInlineKey">API Key</label>
+                  <input id="cfInlineKey" type="password" autocomplete="off" spellcheck="false" placeholder="输入 API Key（保存后不回显）">
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="cfNotes">备注（可选）</label>
+                <input id="cfNotes" maxlength="240" placeholder="例如：满额主力 / 限额暂停待恢复 / Pro 赠金 Key">
+              </div>
+
+              <div class="check-row">
+                <label class="check"><input type="checkbox" id="cfEnabled" checked> 启用此渠道</label>
+                <label class="check"><input type="checkbox" id="cfAllowGuest"> 允许作为访客默认文生图渠道</label>
+                <label class="check"><input type="checkbox" id="cfSetDefault"> 保存后设为管理员默认</label>
+              </div>
+              <small id="cfGuestHint">访客仅能走管理员指定的默认 Codex 渠道做普通文生图；官方/付费 API Key 建议保持关闭，仅限管理员手动切换使用。</small>
+
+              <div class="ch-form-actions">
+                <button type="submit" id="cfSave" class="primary">保存渠道</button>
+                <button type="button" id="cfCancel" class="btn-outline">取消</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="ch-section">
+            <div class="field">
+              <h3>GPT / OpenAI 上游渠道池</h3>
+              <small>支持多个 Codex 账号与官方 Pro API Key 并存，可在创作页按次切换或一键停用限额账号。</small>
+            </div>
+            <div id="openaiChannelList" class="ch-list"></div>
+          </div>
+
+          <div class="ch-section">
+            <div class="field">
+              <h3>扩展图像通道（仅管理员可用）</h3>
+              <small>支持在此启停或直接保存密钥；若未填页面密钥则自动沿用服务端环境变量 / ChatEnv。</small>
+            </div>
+            <div id="extChannelList" class="ext-list"></div>
+          </div>
         </section>
       </main>
     </div>

@@ -1,6 +1,6 @@
 # CLI Tree
 
-ChatImg `0.1.11` uses ChatStyle's shared Click tree runtime to render the real registered command surface. The module entry point and console script both use the public CLI name `chatimg` as the canonical root.
+ChatImg `0.2.0` uses ChatStyle's shared Click tree runtime to render the real registered command surface. The module entry point and console script both use the public CLI name `chatimg` as the canonical root.
 
 ## Default tree
 

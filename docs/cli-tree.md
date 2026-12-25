@@ -1,6 +1,6 @@
 # CLI 树
 
-ChatImg `0.1.11` 使用 ChatStyle 的共享 Click tree runtime，从实际注册的 command surface 生成树。源码模块入口和 console script 都以公开 CLI 名 `chatimg` 作为 canonical root。
+ChatImg `0.2.0` 使用 ChatStyle 的共享 Click tree runtime，从实际注册的 command surface 生成树。源码模块入口和 console script 都以公开 CLI 名 `chatimg` 作为 canonical root。
 
 ## 默认树
 

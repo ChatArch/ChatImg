@@ -70,12 +70,19 @@ def check(spec: dict, size: str, reference: bytes | None) -> None:
                     raise ValueError("可灵参考图短边至少 300 像素，宽高比须在 2:5 至 5:2 之间")
 
 
-def generate(model: str, prompt: str, size: str, reference: bytes | None) -> bytes:
+def generate(
+    model: str,
+    prompt: str,
+    size: str,
+    reference: bytes | None,
+    *,
+    api_key: str | None = None,
+) -> bytes:
     from .channels import generate as run_channel
 
     if model == kling.MODEL:
-        return kling.generate(prompt, size, reference)
-    return run_channel(model, prompt, size, reference)
+        return kling.generate(prompt, size, reference) if api_key is None else kling.generate(prompt, size, reference, api_key=api_key)
+    return run_channel(model, prompt, size, reference) if api_key is None else run_channel(model, prompt, size, reference, api_key=api_key)
 
 
 def openai_mode() -> str:

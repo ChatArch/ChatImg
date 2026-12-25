@@ -32,6 +32,7 @@ from chatimg import __version__
 from chatimg.image import studio
 from fastapi.exceptions import RequestValidationError
 from .auth import COOKIE, ImageAuth, login_asset
+from .channels import ChannelStore, ResolvedOpenAIChannel
 from .settings import ImageSettings
 from .history import ImageHistory
 from .state import StateError, WebState
@@ -57,6 +58,7 @@ class GenerateRequest(BaseModel):
     model: str = Field("gpt-image-2-low", pattern=r"^[a-zA-Z0-9_.:-]{1,100}$")
     size: str = Field("1024x1024", pattern=r"^[0-9]{1,5}[x:][0-9]{1,5}$")
     quality: str | None = Field(None, pattern=r"^(low|medium|high|auto)$")
+    channel_id: str | None = Field(None, pattern=r"^[a-z0-9][a-z0-9._-]{0,47}$")
 
 
 class ShareRequest(BaseModel):
@@ -226,22 +228,65 @@ def create_app(
     history = ImageHistory(config.data_dir / "history.sqlite3")
     web_state = WebState(config.data_dir / "web.sqlite3", config.session_ttl)
     auth = ImageAuth.create(config, login_ui=login_ui, credential_backend=credential_backend)
+    channel_store = ChannelStore(config)
     make_generator = generator_factory or _make_generator_factory(config)
-    try:
-        actual_mode = getattr(make_generator("gpt-image-2-low"), "api_mode", None)
-        available = True
-    except (ValueError, FileNotFoundError):
-        actual_mode, available = None, False
-    mode = actual_mode or config.openai_api_mode or "images"
+    legacy_mode = config.openai_api_mode or "images"
+    legacy_available = False
+    if generator_factory is not None:
+        try:
+            actual_mode = getattr(make_generator("gpt-image-2-low"), "api_mode", None)
+            legacy_available = True
+            if actual_mode:
+                legacy_mode = actual_mode
+        except (ValueError, FileNotFoundError):
+            legacy_available = False
     submission_limit = max(0, int(os.environ.get("CHATIMG_STUDIO_LIMIT", "12")))
     slots = threading.BoundedSemaphore(2)
 
-    def catalog():
-        choices = studio.catalog(mode)
+    def _use_legacy_factory() -> bool:
+        return generator_factory is not None and not channel_store.is_managed()
+
+    def _resolve_public_channel() -> ResolvedOpenAIChannel | None:
+        if _use_legacy_factory():
+            return None
+        channels_list, _, guest_id, managed, _ = channel_store.snapshot()
+        if not managed:
+            ch = channels_list[0] if channels_list else None
+            return ch if (ch and ch.enabled and ch.configured) else None
+        if not guest_id:
+            return None
+        return next(
+            (ch for ch in channels_list if ch.id == guest_id and ch.enabled and ch.allow_guest and ch.configured),
+            None,
+        )
+
+    def _build_catalog(api_mode: str, gpt_configured: bool) -> list[dict[str, Any]]:
+        choices = studio.catalog(api_mode)
+        ext_list, _, _ = channel_store.extension_states()
+        ext_by_model: dict[str, bool] = {}
+        for ext in ext_list:
+            for model_id in ext["models"]:
+                ext_by_model[model_id] = bool(ext["configured"])
         for spec in choices:
             if spec["id"].startswith(studio.OPENAI):
-                spec["configured"] = available
+                spec["configured"] = gpt_configured
+            elif spec["id"] in ext_by_model:
+                spec["configured"] = ext_by_model[spec["id"]]
         return choices
+
+    def _make_channel_generator(channel: ResolvedOpenAIChannel | None, image_model: str):
+        if channel is None or (generator_factory is not None and not channel.managed):
+            return make_generator(image_model)
+        from chatimg.image.openai_compatible import OpenAICompatibleImageGenerator
+
+        return OpenAICompatibleImageGenerator(
+            api_key=channel.api_key,
+            api_base=channel.api_base,
+            image_model=image_model,
+            timeout_seconds=300,
+            api_mode=channel.api_mode,
+            host_model=channel.host_model or None,
+        )
 
     def check_private(request: Request, name: str) -> None:
         _validate_filename(name)
@@ -258,6 +303,7 @@ def create_app(
     share_inflight = threading.BoundedSemaphore(2)
     publication_lock = threading.Lock()
     app.state.config, app.state.history, app.state.image_auth = config, history, auth
+    app.state.channel_store = channel_store
     app.state.generation_rate_buckets = requests_by_ip
 
     @app.middleware("http")
@@ -351,6 +397,32 @@ def create_app(
     async def require_user(request: Request) -> str:
         return auth.require_read(request.cookies.get(COOKIE))
 
+    def require_admin_read(request: Request) -> str:
+        owner = auth.require_read(request.cookies.get(COOKIE))
+        if owner != config.admin_email:
+            raise StateError("access", "渠道管理仅限工作台管理员", 403)
+        return owner
+
+    def require_admin_write(request: Request) -> str:
+        owner = auth.require_write(request.cookies.get(COOKIE), request.headers.get("x-csrf-token"))
+        if owner != config.admin_email:
+            raise StateError("access", "渠道管理仅限工作台管理员", 403)
+        return owner
+
+    async def read_admin_payload(request: Request) -> dict[str, Any]:
+        body = await request.body()
+        if len(body) > 65536:
+            raise StateError("body_too_large", "请求内容过大", 413)
+        if not body:
+            return {}
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise StateError("bad_json", "请求体必须是有效的 JSON 对象", 400) from None
+        if not isinstance(payload, dict):
+            raise StateError("bad_json", "请求体必须是有效的 JSON 对象", 400)
+        return payload
+
     async def read_login_payload(request: Request) -> dict[str, Any]:
         body = await request.body()
         if len(body) > MAX_BODY:
@@ -438,14 +510,37 @@ def create_app(
     def capabilities(request: Request):
         user = auth.session_payload(request.cookies.get(COOKIE))
         admin = bool(user and user["email"] == config.admin_email)
-        choices = catalog()
         links = {}
         for key in ("VIDEO", "VOICE"):
             value = os.environ.get(f"CHATIMG_{key}_URL", "")
             if value.startswith("https://") and "@" not in value and "?" not in value:
                 links[key.lower()] = value
-        return {
-            "ok": True, "provider": config.provider, "api_mode": mode,
+
+        if _use_legacy_factory():
+            active_mode = legacy_mode
+            gpt_available = legacy_available
+            admin_channels = None
+            default_channel_id = ""
+            guest_channel_id = ""
+        elif admin:
+            channels_list, default_id, guest_id, _, _ = channel_store.snapshot()
+            default_ch = channel_store.default_openai_channel()
+            active_mode = default_ch.api_mode if default_ch else (config.openai_api_mode or "images")
+            gpt_available = bool(default_ch and default_ch.configured)
+            admin_channels = [ch.to_admin_dict(default_id=default_id, guest_id=guest_id) for ch in channels_list]
+            default_channel_id = default_ch.id if default_ch else ""
+            guest_channel_id = guest_id
+        else:
+            public_ch = _resolve_public_channel()
+            active_mode = public_ch.api_mode if public_ch else (config.openai_api_mode or "responses")
+            gpt_available = bool(public_ch and public_ch.configured)
+            admin_channels = None
+            default_channel_id = ""
+            guest_channel_id = ""
+
+        choices = _build_catalog(active_mode, gpt_available)
+        body: dict[str, Any] = {
+            "ok": True, "provider": config.provider, "api_mode": active_mode,
             "models": [s["id"] for s in choices if s["configured"]],
             "sizes": choices[0]["sizes"], "channels": choices, "links": links,
             "allow_guest": config.allow_guest, "admin": admin, "extended_limit": submission_limit,
@@ -454,10 +549,70 @@ def create_app(
                 "image_text_to_text": False,
                 "image_text_to_image": admin and submission_limit > 0,
                 "multi_image_text_to_image": False,
-                "images_edits_endpoint": mode == "images" and admin and submission_limit > 0,
+                "images_edits_endpoint": active_mode == "images" and admin and submission_limit > 0,
                 "images_variations_endpoint": False,
             },
         }
+        if admin:
+            body["openai_channels"] = admin_channels if admin_channels is not None else []
+            body["default_channel_id"] = default_channel_id
+            body["guest_channel_id"] = guest_channel_id
+        return body
+
+    @app.get("/api/admin/channels")
+    def admin_list_channels(request: Request):
+        require_admin_read(request)
+        return channel_store.admin_payload()
+
+    @app.post("/api/admin/channels", status_code=201)
+    async def admin_create_channel(request: Request):
+        require_admin_write(request)
+        payload = await read_admin_payload(request)
+        created_id = channel_store.create_openai_channel(payload)
+        data = channel_store.admin_payload()
+        data["created_id"] = created_id
+        return JSONResponse(data, status_code=201)
+
+    @app.put("/api/admin/channels/{channel_id}")
+    async def admin_update_channel(channel_id: str, request: Request):
+        require_admin_write(request)
+        payload = await read_admin_payload(request)
+        channel_store.update_openai_channel(channel_id, payload)
+        return channel_store.admin_payload()
+
+    @app.delete("/api/admin/channels/{channel_id}")
+    async def admin_delete_channel(channel_id: str, request: Request):
+        require_admin_write(request)
+        channel_store.delete_openai_channel(channel_id)
+        return channel_store.admin_payload()
+
+    @app.post("/api/admin/channels/{channel_id}/select")
+    async def admin_select_channel(channel_id: str, request: Request):
+        require_admin_write(request)
+        payload = await read_admin_payload(request)
+        role = str(payload.get("role") or "default").strip()
+        channel_store.select_role(channel_id, role)
+        return channel_store.admin_payload()
+
+    @app.post("/api/admin/channels/guest-default")
+    async def admin_set_guest_default(request: Request):
+        require_admin_write(request)
+        payload = await read_admin_payload(request)
+        target = str(payload.get("channel_id") or "").strip()
+        channel_store.select_role(target, "guest")
+        return channel_store.admin_payload()
+
+    @app.post("/api/admin/channels/{channel_id}/probe")
+    async def admin_probe_channel(channel_id: str, request: Request):
+        require_admin_write(request)
+        return await run_in_threadpool(channel_store.probe_openai_channel, channel_id)
+
+    @app.put("/api/admin/extensions/{ext_id}")
+    async def admin_update_extension(ext_id: str, request: Request):
+        require_admin_write(request)
+        payload = await read_admin_payload(request)
+        channel_store.update_extension(ext_id, payload)
+        return channel_store.admin_payload()
 
     @app.post("/api/generate")
     async def generate_image(payload: GenerateRequest, request: Request):
@@ -466,18 +621,62 @@ def create_app(
             raise StateError("bad_prompt", "请填写提示词")
         model = payload.model
         gpt = model.startswith(studio.OPENAI)
+        explicit_channel = payload.channel_id is not None
         extended = not gpt or payload.reference is not None
-        must_sign_in = extended or not config.allow_guest
+        must_sign_in = extended or explicit_channel or not config.allow_guest
         identify = auth.require_write if must_sign_in else auth.optional_write_owner
         owner = identify(request.cookies.get(COOKIE), request.headers.get("x-csrf-token"))
-        if extended and owner != config.admin_email:
+        is_admin = bool(owner == config.admin_email)
+        if explicit_channel and not is_admin:
+            raise StateError("access", "手动选择生图渠道仅限工作台管理员", 403)
+        if explicit_channel and not gpt:
+            raise StateError("bad_channel", "仅 GPT 图像模型支持指定上游渠道", 400)
+        if extended and not is_admin:
             raise StateError("access", "扩展通道和参考图需要工作台管理员权限", 403)
-        spec = next((item for item in catalog() if item["id"] == model), None)
+
+        selected_channel: ResolvedOpenAIChannel | None = None
+        if gpt:
+            if _use_legacy_factory():
+                active_mode = legacy_mode
+                gpt_configured = legacy_available
+            elif explicit_channel:
+                selected_channel = channel_store.get_channel(payload.channel_id or "")
+                if selected_channel is None:
+                    raise StateError("bad_channel", "未找到指定的生图渠道", 400)
+                if not selected_channel.enabled:
+                    raise StateError("channel_disabled", "所选生图渠道已停用", 400)
+                if not selected_channel.configured:
+                    raise StateError("channel_unconfigured", "所选生图渠道配置不完整", 400)
+                active_mode = selected_channel.api_mode
+                gpt_configured = True
+            elif is_admin:
+                selected_channel = channel_store.default_openai_channel()
+                if selected_channel is None:
+                    raise StateError("channel_unavailable", "当前没有已启用的 GPT 生图渠道，请先在渠道管理中配置", 503)
+                active_mode = selected_channel.api_mode
+                gpt_configured = selected_channel.configured
+            else:
+                selected_channel = _resolve_public_channel()
+                if selected_channel is None:
+                    raise StateError("channel_unavailable", "当前未启用访客默认生图渠道，请登录后使用", 503)
+                active_mode = selected_channel.api_mode
+                gpt_configured = selected_channel.configured
+        else:
+            active_mode = legacy_mode if _use_legacy_factory() else (config.openai_api_mode or "images")
+            gpt_configured = True
+
+        choices = _build_catalog(active_mode, gpt_configured)
+        spec = next((item for item in choices if item["id"] == model), None)
         if spec is None:
-            raise StateError("bad_model", "未知模型")
+            raise StateError("bad_model", "未知模型或当前渠道不支持此质量档位")
         quality = _split_image_preset(model, payload.quality)[1] if gpt else "default"
-        if gpt and mode == "responses" and quality not in ("low", "medium"):
+        if gpt and active_mode == "responses" and quality not in ("low", "medium"):
             raise StateError("bad_quality", "当前通道不支持此质量")
+        ext_override_key: str | None = None
+        if not gpt:
+            ext_enabled, ext_override_key = channel_store.extension_override_key_for_model(model)
+            if not ext_enabled:
+                raise StateError("channel_disabled", "该扩展图像通道已停用", 400)
         check_rate_limit(_client_ip(request))
         started = time.monotonic()
 
@@ -497,9 +696,14 @@ def create_app(
                 web_state.consume(owner, submission_limit)
             if gpt:
                 kwargs = {"reference": reference} if reference else {}
-                data = make_generator(model).generate(prompt, size=payload.size, quality=quality, **kwargs)
+                data = _make_channel_generator(selected_channel, model).generate(
+                    prompt, size=payload.size, quality=quality, **kwargs
+                )
             else:
-                data = studio.generate(model, prompt, payload.size, reference)
+                if ext_override_key is None:
+                    data = studio.generate(model, prompt, payload.size, reference)
+                else:
+                    data = studio.generate(model, prompt, payload.size, reference, api_key=ext_override_key)
             return studio.png(data)
 
         if not slots.acquire(blocking=False):
@@ -538,9 +742,16 @@ def create_app(
             "size_requested": payload.size,
             "elapsed_sec": round(time.monotonic() - started, 2),
         }
+        if is_admin and selected_channel is not None:
+            result["channel_id"] = selected_channel.id
+            result["channel_label"] = selected_channel.label
         if owner is not None:
-            history.add(owner=owner, prompt=prompt, model=model, size=payload.size, quality=quality,
-                        filename=filename, image_url=result["image_url"], meta=meta)
+            history.add(
+                owner=owner, prompt=prompt, model=model, size=payload.size, quality=quality,
+                filename=filename, image_url=result["image_url"], meta=meta,
+                channel_id=selected_channel.id if (is_admin and selected_channel is not None) else None,
+                channel_label=selected_channel.label if (is_admin and selected_channel is not None) else None,
+            )
         return result
 
     @app.get("/generated/{filename}")
