@@ -66,10 +66,15 @@ class ImageHistory:
             db.close()
 
     def add(self, *, owner: str, prompt: str, model: str, size: str, quality: str,
-            filename: str, image_url: str, meta: dict) -> dict:
+            filename: str, image_url: str, meta: dict,
+            channel_id: str | None = None, channel_label: str | None = None) -> dict:
         now = time.time()
         record_id = secrets.token_urlsafe(18)
         options = {"model": model, "size": size, "quality": quality}
+        if channel_id:
+            options["channel_id"] = channel_id
+        if channel_label:
+            options["channel_label"] = channel_label
         with self.connection() as db:
             db.execute(
                 """
@@ -93,30 +98,46 @@ class ImageHistory:
                 "SELECT 1 FROM generations WHERE owner=? AND filename=? LIMIT 1", (owner, filename)
             ).fetchone())
 
+    @staticmethod
+    def _hydrate(row: sqlite3.Row) -> dict:
+        item = dict(row)
+        raw_options = item.pop("options_json", "")
+        if raw_options:
+            try:
+                opts = json.loads(raw_options)
+            except (TypeError, ValueError):
+                opts = {}
+            if isinstance(opts, dict):
+                if opts.get("channel_id"):
+                    item["channel_id"] = opts["channel_id"]
+                if opts.get("channel_label"):
+                    item["channel_label"] = opts["channel_label"]
+        return item
+
     def list(self, owner: str, *, limit: int = 40, offset: int = 0) -> dict:
         limit = max(1, min(int(limit), 100))
         offset = max(0, int(offset))
         with self.connection() as db:
             rows = db.execute(
                 """
-                SELECT id, prompt, model, size, quality, filename, image_url, bytes, width, height, sha256_12, created_at
+                SELECT id, prompt, model, size, quality, options_json, filename, image_url, bytes, width, height, sha256_12, created_at
                 FROM generations WHERE owner=? ORDER BY created_at DESC LIMIT ? OFFSET ?
                 """,
                 (owner, limit, offset),
             ).fetchall()
             total = db.execute("SELECT count(*) FROM generations WHERE owner=?", (owner,)).fetchone()[0]
-        return {"items": [dict(row) for row in rows], "limit": limit, "offset": offset, "total": total}
+        return {"items": [self._hydrate(row) for row in rows], "limit": limit, "offset": offset, "total": total}
 
     def get(self, record_id: str, owner: str) -> dict | None:
         with self.connection() as db:
             row = db.execute(
                 """
-                SELECT id, prompt, model, size, quality, filename, image_url, bytes, width, height, sha256_12, created_at
+                SELECT id, prompt, model, size, quality, options_json, filename, image_url, bytes, width, height, sha256_12, created_at
                 FROM generations WHERE id=? AND owner=?
                 """,
                 (record_id, owner),
             ).fetchone()
-        return dict(row) if row else None
+        return self._hydrate(row) if row else None
 
 
 __all__ = ["ImageHistory"]

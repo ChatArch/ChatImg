@@ -53,9 +53,13 @@ class OpenAICompatibleImageGenerator(ImageGenerator):
         host_model: Optional[str] = None,
         profile: Optional[str] = None,
     ):
-        profile_values = _load_openai_env(profile)
-        chatimg_values = _load_chatimg_env()
-        explicit_profile = profile is not None
+        profile_values = (
+            {}
+            if (profile is None and api_key is not None and api_base is not None)
+            else _load_openai_env(profile)
+        )
+        chatimg_values = {} if (api_mode is not None) else _load_chatimg_env()
+        explicit_profile = profile is not None or (api_key is not None and api_base is not None)
 
         def configured(name: str) -> str | None:
             if explicit_profile:

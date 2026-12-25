@@ -47,8 +47,8 @@ def _download(url: str) -> bytes:
         return bytes(result)
 
 
-def generate(prompt: str, ratio: str, reference: bytes | None) -> bytes:
-    key = os.environ.get("CHATIMG_KLING_API_KEY", "").strip()
+def generate(prompt: str, ratio: str, reference: bytes | None, *, api_key: str | None = None) -> bytes:
+    key = (api_key if api_key is not None else os.environ.get("CHATIMG_KLING_API_KEY", "")).strip()
     if not key or ratio not in RATIOS:
         raise ValueError("缺少可灵开发者密钥或画幅不支持")
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}

@@ -101,16 +101,29 @@ def _local(prompt: str, size: str, reference: bytes | None) -> bytes:
         return buffer.getvalue()
 
 
-def generate(model: str, prompt: str, size: str, reference: bytes | None = None) -> bytes:
+def generate(
+    model: str,
+    prompt: str,
+    size: str,
+    reference: bytes | None = None,
+    *,
+    api_key: str | None = None,
+) -> bytes:
     spec = next((row for row in channels() if row["id"] == model), None)
-    if not spec or not spec["configured"]:
+    if not spec:
+        raise ValueError("图片通道未配置")
+    if model == "local:qwen-image":
+        if not spec["configured"]:
+            raise ValueError("图片通道未配置")
+        if not prompt.strip() or size not in spec["sizes"]:
+            raise ValueError("请填写提示词并选择支持的尺寸")
+        return _local(prompt, size, reference)
+    provider, name = model.split(":", 1)
+    key = (api_key if api_key is not None else os.environ.get(f"CHATIMG_{provider.upper()}_API_KEY", "")).strip()
+    if not key:
         raise ValueError("图片通道未配置")
     if not prompt.strip() or size not in spec["sizes"]:
         raise ValueError("请填写提示词并选择支持的尺寸")
-    if model == "local:qwen-image":
-        return _local(prompt, size, reference)
-    provider, name = model.split(":", 1)
-    key = os.environ[f"CHATIMG_{provider.upper()}_API_KEY"].strip()
     src = "data:image/png;base64," + base64.b64encode(reference).decode() if reference else None
     if provider == "ark":
         body = {"model": name, "prompt": prompt, "size": size, "response_format": "b64_json", "stream": False}

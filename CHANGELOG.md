@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 - 2026-12-25
+
+- Add administrator multi-channel management to the ChatImg image workbench (`channels.json`, mode `0600`, atomic writes, hot reload, symlink rejection, and zero secret echo).
+- Support managing multiple GPT Codex (ChatEnv OpenAI profile reference) and OpenAI API-key (inline key or profile, Images/Responses transport) upstreams with per-generation channel selection for administrators and read-only zero-billing `GET /models` connectivity probes.
+- Enforce strict guest/admin isolation: guests only use the administrator-designated `allow_guest` default channel for plain text-to-image and never see admin channel lists or fall back to admin-only API-key channels.
+- Add administrator runtime toggles and optional inline key overrides for extension providers (Kling, Seedream/Ark, DashScope, local Qwen Image).
+
 ## 0.1.11 - 2026-12-21
 
 - Add the independent image workbench with `chatimg serve`, optional ChatSite Image session and history compatibility, a responsive canvas, reference editing, downloads and opt-in sharing.

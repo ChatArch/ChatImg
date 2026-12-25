@@ -45,7 +45,7 @@ chatimg serve
 
 Supply `CHATIMG_WEB_EMAIL` and `CHATIMG_WEB_PASSWORD` securely through the process environment before startup. Open `http://127.0.0.1:18096` and sign in. History and output files live under `$CHATARCH_HOME/chatimg/web`, with `~/.chatarch` as the default root. Choose a model and size, edit a reference, revisit saved work or download a PNG. With ChatShare configured, confirming Share makes the image public to anyone with the link. Set `CHATIMG_WEB_URL` to the external HTTPS origin behind a reverse proxy. Optional HTTPS links to other workbenches use `CHATIMG_VIDEO_URL` and `CHATIMG_VOICE_URL`.
 
-Configure only the channels you use. Extension keys come from the active ChatEnv `ChatImg` profile with process environment overrides. Restart the server after changes.
+Configure only the channels you use. Extension keys come from the active ChatEnv `ChatImg` profile with process environment overrides. Administrators can also manage multiple GPT Codex / OpenAI API-key upstreams and extension toggles directly in the built-in Channel Manager UI: settings are atomically saved in `<data_dir>/channels.json` (`0600`, never echoed to browsers), hot-reload without restarting, and support zero-billing `GET /models` connectivity probes. Guests are strictly restricted to the administrator-selected guest-allowed default channel for plain text-to-image; manual channel selection, paid API-key channels, edits and channel management remain admin-only.
 
 | Model | Configuration |
 | --- | --- |
