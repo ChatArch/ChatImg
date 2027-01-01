@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2027-01-02
 
 - Add `chatimg serve --dev-no-auth` for account-free local development on explicit IPv4/IPv6 loopback bindings only, while retaining CSRF checks and existing authentication for normal and profile-backed startup.
 
