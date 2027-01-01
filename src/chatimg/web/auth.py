@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import secrets
 from dataclasses import dataclass
 from dataclasses import replace
 from importlib import resources
@@ -49,6 +50,7 @@ class ImageAuth:
     backend: CallbackBackend
     login_ui: LoginUI
     injected_backend: bool = False
+    local_dev_csrf: str = ""
 
     @classmethod
     def create(
@@ -79,7 +81,8 @@ class ImageAuth:
             guest_label="继续生图",
         )
         return cls(config=config, sessions=sessions, backend=CallbackBackend(verify), login_ui=ui,
-                   injected_backend=credential_backend is not None)
+                   injected_backend=credential_backend is not None,
+                   local_dev_csrf=secrets.token_urlsafe(32) if not config.auth_required else "")
 
     def _valid_session(self, token: str | None):
         session = self.sessions.resolve(token)
@@ -91,12 +94,17 @@ class ImageAuth:
         return session
 
     def session_payload(self, token: str | None) -> dict | None:
+        if not self.config.auth_required:
+            return {"authenticated": True, "email": self.config.admin_email, "csrf_token": self.local_dev_csrf}
         session = self._valid_session(token)
         if session is None:
             return None
         return {"authenticated": True, "email": session.principal.user_id, "csrf_token": session.csrf_token}
 
     def optional_write_owner(self, token: str | None, csrf: str | None) -> str | None:
+        if not self.config.auth_required:
+            self._require_local_dev_csrf(csrf)
+            return self.config.admin_email
         if token is None:
             # Another tab may have signed out while this editor was open.
             # Never silently make a private submission available by guest URL.
@@ -113,12 +121,17 @@ class ImageAuth:
         return session.principal.user_id
 
     def require_read(self, token: str | None) -> str:
+        if not self.config.auth_required:
+            return self.config.admin_email
         session = self._valid_session(token)
         if session is None:
             raise StateError("unauthenticated", "请先登录", 401)
         return session.principal.user_id
 
     def require_write(self, token: str | None, csrf: str | None) -> str:
+        if not self.config.auth_required:
+            self._require_local_dev_csrf(csrf)
+            return self.config.admin_email
         session = self._valid_session(token)
         if session is None:
             raise StateError("unauthenticated", "请先登录", 401)
@@ -130,6 +143,13 @@ class ImageAuth:
 
     def login(self, payload: dict, previous_token: str | None = None, csrf: str | None = None,
               *, default_next: str = "/") -> tuple[dict, str]:
+        if not self.config.auth_required:
+            return ({
+                "authenticated": True,
+                "email": self.config.admin_email,
+                "csrf_token": self.local_dev_csrf,
+                "next": safe_next(payload.get("next"), default=default_next),
+            }, "")
         extra = set(payload) - {"email", "username", "password", "next"}
         if extra or "password" not in payload or not ({"email", "username"} & set(payload)):
             raise StateError("bad_fields", "请求字段缺失或包含不支持的字段")
@@ -163,16 +183,25 @@ class ImageAuth:
         }, issued.token)
 
     def logout(self, token: str | None, csrf: str | None) -> None:
+        if not self.config.auth_required:
+            self._require_local_dev_csrf(csrf)
+            return
         self.require_write(token, csrf)
         self.sessions.revoke(token)
 
     def reset_invalid_guest(self, token: str | None) -> None:
+        if not self.config.auth_required:
+            return
         if token is None:
             return
         session = self._valid_session(token)
         if session is not None:
             raise StateError("active_session", "当前仍是有效登录会话，请使用退出登录。", 409)
         self.sessions.revoke(token)
+
+    def _require_local_dev_csrf(self, csrf: str | None) -> None:
+        if not isinstance(csrf, str) or not hmac.compare_digest(csrf, self.local_dev_csrf):
+            raise StateError("bad_csrf", "本机调试会话校验失败，请刷新页面后重试", 403)
 
     def login_page(self, request: Request, next_url: str | None = None) -> HTMLResponse:
         root = request.scope.get("root_path", "").rstrip("/")

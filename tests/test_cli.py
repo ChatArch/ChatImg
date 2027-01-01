@@ -48,6 +48,7 @@ def test_tree_option_renders_signatures_registered_commands_and_canonical_root()
         "generate [PROMPT] [--output OUTPUT]",
         "generate [PROMPT] [--model-id MODEL-ID]",
         "generate [PROMPT] [--style STYLE]",
+        "serve [--profile PROFILE] [--host HOST] [--port PORT] [--dev-no-auth]",
     ):
         assert signature in result.output
     assert "[--api-mode API-MODE] [--profile PROFILE] [--host-model HOST-MODEL]" in result.output
@@ -70,3 +71,10 @@ def test_tree_brief_omits_signatures_but_keeps_commands_and_descriptions():
         in result.output
     )
     assert "list-models  # List available image models for Pollinations.ai." in result.output
+
+
+def test_serve_dev_no_auth_cannot_override_profile_authentication():
+    result = CliRunner().invoke(main, ["serve", "--profile", "web", "--dev-no-auth"])
+
+    assert result.exit_code != 0
+    assert "不能与 --profile 同时使用" in result.output
