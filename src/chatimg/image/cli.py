@@ -42,10 +42,13 @@ def main() -> None:
 @click.option("--profile", help="Reuse a named ChatSiteImage web profile.")
 @click.option("--host", help="Listen address. Standalone default 127.0.0.1.")
 @click.option("--port", type=click.IntRange(1, 65535), help="Listen port. Standalone default 18096.")
-def serve(profile, host, port):
+@click.option("--dev-no-auth", is_flag=True, help="Disable login for loopback-only local development.")
+def serve(profile, host, port, dev_no_auth):
     """Start the ChatImg image workbench."""
     from dataclasses import replace
 
+    if profile and dev_no_auth:
+        raise click.ClickException("--dev-no-auth 不能与 --profile 同时使用")
     try:
         import uvicorn
         from chatimg.web.settings import ImageSettings
@@ -57,7 +60,9 @@ def serve(profile, host, port):
             settings = ImageSettings.from_profile(profile)
             settings = replace(settings, host=host or settings.host, port=port or settings.port)
         else:
-            settings = ImageSettings.standalone(host or "127.0.0.1", port or 18096)
+            settings = ImageSettings.standalone(
+                host or "127.0.0.1", port or 18096, dev_no_auth=dev_no_auth
+            )
         app = create_app(settings)
     except FileNotFoundError:
         raise click.ClickException("未找到图片工作台配置。") from None

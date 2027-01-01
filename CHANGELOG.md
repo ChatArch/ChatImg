@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 - 2027-01-02
+
+- Add `chatimg serve --dev-no-auth` for account-free local development on explicit IPv4/IPv6 loopback bindings only, while retaining CSRF checks and existing authentication for normal and profile-backed startup.
+
 ## 0.2.0 - 2026-12-25
 
 - Add administrator multi-channel management to the ChatImg image workbench (`channels.json`, mode `0600`, atomic writes, hot reload, symlink rejection, and zero secret echo).

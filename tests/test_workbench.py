@@ -108,6 +108,55 @@ def test_standalone_without_openai_profile(settings, monkeypatch):
         assert "kling-image-4.0" in caps["models"]
 
 
+def test_loopback_dev_no_auth_covers_full_workbench_without_credentials(settings, monkeypatch):
+    fake = Generator()
+    monkeypatch.delenv("CHATIMG_WEB_EMAIL", raising=False)
+    monkeypatch.delenv("CHATIMG_WEB_PASSWORD", raising=False)
+    monkeypatch.setenv("CHATIMG_WEB_URL", "https://public.example.test")
+    config = ImageSettings.standalone("127.0.0.1", 18096, dev_no_auth=True)
+    assert not config.auth_required
+    assert config.data_dir.name == "web-dev"
+    assert config.public_url == "http://127.0.0.1:18096"
+    app = create_app(config, generator_factory=lambda model: fake)
+    with TestClient(app) as client:
+        session = client.get("/login/session").json()
+        assert session["authenticated"] is True
+        assert session["email"] == "local-dev@localhost"
+        assert session["csrf_token"]
+        headers = {"x-csrf-token": session["csrf_token"]}
+        assert client.get("/api/history").status_code == 200
+        assert client.get("/api/admin/channels").status_code == 200
+        generated = client.post("/api/generate", headers=headers, json={"prompt": "local debug"})
+        assert generated.status_code == 200, generated.text
+        assert client.get(generated.json()["image_url"]).status_code == 200
+        assert client.get("/api/history").json()["total"] == 1
+        assert client.post("/api/logout", headers=headers).status_code == 200
+        assert client.get("/api/history").status_code == 200
+
+
+def test_loopback_dev_no_auth_rejects_non_loopback_hosts(monkeypatch):
+    monkeypatch.delenv("CHATIMG_WEB_URL", raising=False)
+    for host in ("0.0.0.0", "192.168.1.20", "localhost"):
+        with pytest.raises(ValueError, match="回环"):
+            ImageSettings.standalone(host, 18096, dev_no_auth=True)
+
+
+def test_app_rejects_passwordless_config_on_non_loopback(settings):
+    config = replace(settings, auth_required=False, host="0.0.0.0")
+    with pytest.raises(ValueError, match="回环"):
+        create_app(config)
+    config = replace(settings, auth_required=False, public_url="https://public.example.test")
+    with pytest.raises(ValueError, match="HTTP 回环"):
+        create_app(config)
+
+
+def test_standalone_without_credentials_still_requires_auth(monkeypatch):
+    monkeypatch.delenv("CHATIMG_WEB_EMAIL", raising=False)
+    monkeypatch.delenv("CHATIMG_WEB_PASSWORD", raising=False)
+    with pytest.raises(ValueError, match="CHATIMG_WEB_EMAIL"):
+        ImageSettings.standalone("127.0.0.1", 18096)
+
+
 def test_logged_out_editor_does_not_publish_as_guest(settings):
     fake = Generator()
     app = create_app(replace(settings, allow_guest=True), generator_factory=lambda model: fake)

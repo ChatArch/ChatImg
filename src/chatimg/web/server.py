@@ -33,7 +33,7 @@ from chatimg.image import studio
 from fastapi.exceptions import RequestValidationError
 from .auth import COOKIE, ImageAuth, login_asset
 from .channels import ChannelStore, ResolvedOpenAIChannel
-from .settings import ImageSettings
+from .settings import ImageSettings, is_loopback_host
 from .history import ImageHistory
 from .state import StateError, WebState
 
@@ -222,6 +222,12 @@ def create_app(
     credential_backend: Callable[[str, str], Any] | None = None,
     login_ui=None,
 ) -> FastAPI:
+    if not config.auth_required and not is_loopback_host(config.host):
+        raise ValueError("免登录调试模式仅允许绑定 IPv4/IPv6 回环地址")
+    if not config.auth_required:
+        public_host = urlsplit(config.public_url).hostname
+        if urlsplit(config.public_url).scheme != "http" or not public_host or not is_loopback_host(public_host):
+            raise ValueError("免登录调试模式的用户入口必须是 HTTP 回环地址")
     studio.load_profile()
     app = FastAPI(title="ChatImg", docs_url=None, redoc_url=None, openapi_url=None)
     config.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

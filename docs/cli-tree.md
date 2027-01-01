@@ -1,6 +1,6 @@
 # CLI 树
 
-ChatImg `0.2.0` 使用 ChatStyle 的共享 Click tree runtime，从实际注册的 command surface 生成树。源码模块入口和 console script 都以公开 CLI 名 `chatimg` 作为 canonical root。
+ChatImg `0.2.1` 使用 ChatStyle 的共享 Click tree runtime，从实际注册的 command surface 生成树。源码模块入口和 console script 都以公开 CLI 名 `chatimg` 作为 canonical root。
 
 ## 默认树
 
@@ -31,7 +31,7 @@ chatimg
 ├── pollinations  # Pollinations.ai tools.
 │   ├── generate [PROMPT] [--model MODEL] [--width WIDTH] [--height HEIGHT] [--output OUTPUT] [--interactive]  # Generate an image using Pollinations.ai.
 │   └── list-models  # List available image models for Pollinations.ai.
-├── serve [--profile PROFILE] [--host HOST] [--port PORT]  # Start the ChatImg image workbench.
+├── serve [--profile PROFILE] [--host HOST] [--port PORT] [--dev-no-auth]  # Start the ChatImg image workbench.
 ├── siliconflow  # SiliconFlow tools.
 │   ├── generate [PROMPT] [--model MODEL] [--size SIZE] [--output OUTPUT] [--interactive]  # Generate an image using SiliconFlow API.
 │   └── list-models  # List available image models for SiliconFlow.

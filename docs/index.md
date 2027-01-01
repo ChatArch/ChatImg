@@ -16,7 +16,7 @@ chatimg channels
 chatimg serve
 ```
 
-启动前通过进程环境安全注入 `CHATIMG_WEB_EMAIL` 和 `CHATIMG_WEB_PASSWORD`，然后访问 `http://127.0.0.1:18096`。默认要求登录，历史与图片保存在 `$CHATARCH_HOME/chatimg/web`，默认根目录为 `~/.chatarch`。工作台支持切换模型与画幅、参考图编辑、历史作品复用、下载和手动分享。配置 ChatShare 后，确认分享会将图片公开给持有链接的人。反向代理请将 `CHATIMG_WEB_URL` 设为外部 HTTPS 入口。可通过 `CHATIMG_VIDEO_URL` 和 `CHATIMG_VOICE_URL` 在侧栏加入其他工作台的 HTTPS 链接。
+默认启动会要求登录。请通过进程环境安全注入 `CHATIMG_WEB_EMAIL` 和 `CHATIMG_WEB_PASSWORD`，然后访问 `http://127.0.0.1:18096`。本机调试可使用 `chatimg serve --dev-no-auth`，该模式只允许绑定 IPv4/IPv6 回环地址（例如 `127.0.0.1` 或 `::1`），在回环地址上直接提供完整工作台而无需账号密码，仍保留浏览器会话的 CSRF 校验；它不能与 `--profile` 一起使用。普通启动的历史与图片保存在 `$CHATARCH_HOME/chatimg/web`，开发模式单独使用 `$CHATARCH_HOME/chatimg/web-dev`，默认根目录为 `~/.chatarch`。工作台支持切换模型与画幅、参考图编辑、历史作品复用、下载和手动分享。配置 ChatShare 后，确认分享会将图片公开给持有链接的人。反向代理请将 `CHATIMG_WEB_URL` 设为外部 HTTPS 入口。可通过 `CHATIMG_VIDEO_URL` 和 `CHATIMG_VOICE_URL` 在侧栏加入其他工作台的 HTTPS 链接。
 
 扩展通道从当前 ChatEnv `ChatImg` 配置加载，进程环境优先；同时管理员可在工作台内置的「渠道管理」页面统一管理多条 GPT Codex / 官方 OpenAI API Key 渠道与扩展通道，配置原子保存于数据目录 `channels.json`（权限 `0600`，前端不回显密钥），支持即时热生效与零计费 `GET /models` 连通探针。访客仅可使用管理员指定的默认且允许访客的通道做普通文生图，手动选渠道、使用官方 API Key、改图与渠道管理均仅限管理员。只需配置所用通道。
 

@@ -1,7 +1,8 @@
 """Typed, server-side configuration for the ChatSite image feature."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+import ipaddress
 from pathlib import Path
 from typing import Mapping
 import os
@@ -45,6 +46,13 @@ class ImageWebConfig(BaseEnvConfig):
         print("ChatSite Image 配置加载通过；未发起图片生成请求。")
 
 
+def is_loopback_host(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 def _url(value: str, *, origin_only: bool = False) -> str:
     try:
         part = urlsplit(value)
@@ -85,6 +93,7 @@ class ImageSettings:
     legacy_generated_dir: Path | None = None
     allow_guest: bool = False
     home_dir: Path | None = None
+    auth_required: bool = True
 
     @classmethod
     def from_values(cls, values: Mapping[str, object], *, home: str | Path | None = None) -> "ImageSettings":
@@ -147,18 +156,24 @@ class ImageSettings:
         store = EnvStore(get_paths(home).envs_dir)
         values = store.load_profile(ImageWebConfig, name) if name else store.load_active(ImageWebConfig)
         defaults = {key: value.default for key, value in ImageWebConfig.get_fields().items()}
-        from dataclasses import replace
         return replace(cls.from_values({**defaults, **values}, home=home), allow_guest=True)
 
     @classmethod
-    def standalone(cls, host: str, port: int) -> "ImageSettings":
-        """New installations use ChatImg-owned settings, with signed-in writes only."""
-        email = os.environ.get("CHATIMG_WEB_EMAIL")
-        password = os.environ.get("CHATIMG_WEB_PASSWORD")
-        if not email or not password:
-            raise ValueError("请先设置 CHATIMG_WEB_EMAIL 和 CHATIMG_WEB_PASSWORD，或指定 --profile 复用原站配置")
-        public = os.environ.get("CHATIMG_WEB_URL") or f"http://{host}:{port}"
-        return cls.from_values({
+    def standalone(cls, host: str, port: int, *, dev_no_auth: bool = False) -> "ImageSettings":
+        """Build standalone settings, optionally for an explicit loopback-only dev run."""
+        if dev_no_auth:
+            if not is_loopback_host(host):
+                raise ValueError("--dev-no-auth 仅允许绑定 IPv4/IPv6 回环地址")
+            email = "local-dev@localhost"
+            password = "local-dev-disabled"
+        else:
+            email = os.environ.get("CHATIMG_WEB_EMAIL")
+            password = os.environ.get("CHATIMG_WEB_PASSWORD")
+            if not email or not password:
+                raise ValueError("请先设置 CHATIMG_WEB_EMAIL 和 CHATIMG_WEB_PASSWORD，或指定 --profile 复用原站配置")
+        url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        public = (None if dev_no_auth else os.environ.get("CHATIMG_WEB_URL")) or f"http://{url_host}:{port}"
+        settings = cls.from_values({
             "CHATSITE_IMAGE_ADMIN_EMAIL": email,
             "CHATSITE_IMAGE_ADMIN_PASSWORD": password,
             "CHATSITE_IMAGE_HOST": host,
@@ -166,8 +181,9 @@ class ImageSettings:
             "CHATSITE_IMAGE_PUBLIC_URL": public,
             "CHATSITE_IMAGE_PROFILE": os.environ.get("CHATIMG_OPENAI_PROFILE", "default"),
             "CHATSITE_IMAGE_OPENAI_API_MODE": os.environ.get("CHATIMG_OPENAI_API_MODE", ""),
-            "CHATSITE_IMAGE_DATA_DIR": "chatimg/web",
+            "CHATSITE_IMAGE_DATA_DIR": "chatimg/web-dev" if dev_no_auth else "chatimg/web",
         })
+        return replace(settings, auth_required=not dev_no_auth)
 
 
-__all__ = ["ImageWebConfig", "ImageSettings"]
+__all__ = ["ImageWebConfig", "ImageSettings", "is_loopback_host"]
